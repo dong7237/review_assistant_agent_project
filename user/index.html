@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>리뷰 제출 MVP</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>제품 리뷰 남기기</h1>
+        <p>리뷰를 남겨주시면 서비스 개선에 큰 도움이 됩니다.</p>
+        <form id="reviewForm">
+            <div class="form-group">
+                <label for="name">이름</label>
+                <input type="text" id="name" name="name" placeholder="이름을 입력하세요" required>
+            </div>
+            <div class="form-group">
+                <label for="rating">평점</label>
+                <select id="rating" name="rating" required>
+                    <option value="">-- 평점을 선택하세요 --</option>
+                    <option value="5">★★★★★ (5/5)</option>
+                    <option value="4">★★★★☆ (4/5)</option>
+                    <option value="3">★★★☆☆ (3/5)</option>
+                    <option value="2">★★☆☆☆ (2/5)</option>
+                    <option value="1">★☆☆☆☆ (1/5)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="review">리뷰 내용</label>
+                <textarea id="review" name="review" rows="6" placeholder="리뷰를 상세하게 작성해주세요." required></textarea>
+            </div>
+            <button type="submit">리뷰 제출하기</button>
+        </form>
+        <div id="message" class="hidden"></div>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>

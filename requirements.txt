@@ -2,3 +2,8 @@ Flask
 pandas
 requests
 jsonschema
+numpy
+scikit-learn
+langchain
+langchain-community
+langchain-openai

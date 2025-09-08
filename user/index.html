@@ -1,39 +1,88 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>리뷰 제출 MVP</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>호텔 리뷰</title>
+  <meta name="description" content="실제 고객 리뷰와 호텔의 답변을 확인하세요." />
+  <meta name="theme-color" content="#2e5bff" />
+  <link rel="stylesheet" href="/user/style.css" />
+  <script defer src="/user/script.js"></script>
 </head>
 <body>
+  <!-- 상단 내비게이션 -->
+  <header class="site-header">
     <div class="container">
-        <h1>제품 리뷰 남기기</h1>
-        <p>리뷰를 남겨주시면 서비스 개선에 큰 도움이 됩니다.</p>
-        <form id="reviewForm">
-            <div class="form-group">
-                <label for="name">이름</label>
-                <input type="text" id="name" name="name" placeholder="이름을 입력하세요" required>
-            </div>
-            <div class="form-group">
-                <label for="rating">평점</label>
-                <select id="rating" name="rating" required>
-                    <option value="">-- 평점을 선택하세요 --</option>
-                    <option value="5">★★★★★ (5/5)</option>
-                    <option value="4">★★★★☆ (4/5)</option>
-                    <option value="3">★★★☆☆ (3/5)</option>
-                    <option value="2">★★☆☆☆ (2/5)</option>
-                    <option value="1">★☆☆☆☆ (1/5)</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="review">리뷰 내용</label>
-                <textarea id="review" name="review" rows="6" placeholder="리뷰를 상세하게 작성해주세요." required></textarea>
-            </div>
-            <button type="submit">리뷰 제출하기</button>
-        </form>
-        <div id="message" class="hidden"></div>
+      <a class="brand" href="#">
+        <span class="brand-mark" aria-hidden="true">🏨</span>
+        <span class="brand-text">Hotel Reviews</span>
+      </a>
+      <nav class="top-nav" aria-label="주요 메뉴">
+        <a href="#" class="nav-link is-active">리뷰</a>
+        <a href="#" class="nav-link">객실</a>
+        <a href="#" class="nav-link">편의시설</a>
+        <a href="#" class="nav-link">문의</a>
+      </nav>
     </div>
-    <script src="script.js"></script>
+  </header>
+
+  <!-- 히어로 -->
+  <section class="hero">
+    <div class="container">
+      <h1 class="hero-title">믿을 수 있는 호텔 리뷰</h1>
+      <p class="hero-sub">실제 고객의 목소리와 호텔의 답변을 한 곳에서 확인하세요.</p>
+    </div>
+  </section>
+
+  <!-- 본문 -->
+  <main class="container main-grid">
+    <!-- 작성 패널 -->
+    <section class="submit">
+      <div class="panel-head">
+        <h2>새 리뷰 작성</h2>
+        <p class="muted">여행자분들의 솔직한 경험이 큰 도움이 됩니다.</p>
+      </div>
+      <form id="reviewForm" class="form">
+        <div class="row">
+          <div class="field">
+            <label for="name">이름 <span class="muted">(선택)</span></label>
+            <input type="text" id="name" name="name" placeholder="예: 홍길동" />
+          </div>
+          <div class="field">
+            <label for="rating">평점 <span class="required" aria-hidden="true">*</span></label>
+            <select id="rating" name="rating" required>
+              <option value="">평점 선택</option>
+              <option value="5">★★★★★ (5)</option>
+              <option value="4">★★★★☆ (4)</option>
+              <option value="3">★★★☆☆ (3)</option>
+              <option value="2">★★☆☆☆ (2)</option>
+              <option value="1">★☆☆☆☆ (1)</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="review">리뷰 내용 <span class="required" aria-hidden="true">*</span></label>
+          <textarea id="review" name="review" rows="5" placeholder="숙박 경험을 자유롭게 남겨 주세요." required></textarea>
+        </div>
+        <div class="row end">
+          <button type="submit" class="btn">리뷰 등록</button>
+          <span id="msg" class="msg" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- 리뷰 리스트 -->
+    <section aria-label="리뷰 목록">
+      <div id="reviews" class="reviews">
+        <!-- script.js가 동적으로 채움 -->
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p class="muted">© 2025 Hotel Reviews — 고객의 솔직한 목소리를 소중히 다룹니다.</p>
+    </div>
+  </footer>
 </body>
 </html>

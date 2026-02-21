@@ -1,57 +1,70 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>호텔 리뷰</title>
-  <meta name="description" content="실제 고객 리뷰와 호텔의 답변을 확인하세요." />
-  <meta name="theme-color" content="#2e5bff" />
+  <title>호텔 리뷰 라운지</title>
+  <meta name="description" content="실제 투숙객 리뷰를 확인하고 경험을 공유하세요." />
+  <meta name="theme-color" content="#3055ff" />
   <link rel="stylesheet" href="/user/style.css" />
   <script defer src="/user/script.js"></script>
 </head>
 <body>
-  <!-- 상단 내비게이션 -->
   <header class="site-header">
     <div class="container">
-      <a class="brand" href="#">
-        <span class="brand-mark" aria-hidden="true">🏨</span>
-        <span class="brand-text">Hotel Reviews</span>
+      <a class="brand" href="/user">
+        <span class="brand-mark" aria-hidden="true">HR</span>
+        <div>
+          <span class="brand-title">호텔 리뷰 라운지</span>
+          <span class="brand-sub">Hotel Review Lounge</span>
+        </div>
       </a>
-      <nav class="top-nav" aria-label="주요 메뉴">
-        <a href="#" class="nav-link is-active">리뷰</a>
-        <a href="#" class="nav-link">객실</a>
-        <a href="#" class="nav-link">편의시설</a>
-        <a href="#" class="nav-link">문의</a>
+      <nav class="nav" aria-label="주요 메뉴">
+        <a href="#reviews" class="nav-link is-active">실시간 리뷰</a>
+        <a href="#submit" class="nav-link">리뷰 작성</a>
+        <a href="#care" class="nav-link">케어 약속</a>
       </nav>
     </div>
   </header>
 
-  <!-- 히어로 -->
-  <section class="hero">
-    <div class="container">
-      <h1 class="hero-title">믿을 수 있는 호텔 리뷰</h1>
-      <p class="hero-sub">실제 고객의 목소리와 호텔의 답변을 한 곳에서 확인하세요.</p>
+  <section class="hero" id="care">
+    <div class="container hero-inner">
+      <div>
+        <p class="eyebrow">Genuine Care</p>
+        <h1>투숙객의 목소리가 호텔을 바꿉니다</h1>
+        <p class="hero-sub">리뷰 한 줄도 놓치지 않고 살피는 호텔의 약속, 그리고 투숙객이 직접 남기는 생생한 경험을 만나보세요.</p>
+        <ul class="hero-list">
+          <li>모든 리뷰는 24시간 이내 확인</li>
+          <li>AI 분석으로 감정과 긴급도 표시</li>
+          <li>응답 초안은 공개 전 사람이 다시 검수</li>
+        </ul>
+      </div>
+      <div class="hero-card">
+        <p class="small-label">현재 응답 SLA</p>
+        <strong>평균 7시간</strong>
+        <p class="hero-card-sub">가장 긴급한 리뷰는 즉시 담당자가 배정됩니다.</p>
+        <button class="btn ghost" onclick="document.getElementById('reviewForm').scrollIntoView({behavior:'smooth'});">리뷰 남기기</button>
+      </div>
     </div>
   </section>
 
-  <!-- 본문 -->
   <main class="container main-grid">
-    <!-- 작성 패널 -->
-    <section class="submit">
+    <section class="submit" id="submit">
       <div class="panel-head">
-        <h2>새 리뷰 작성</h2>
-        <p class="muted">여행자분들의 솔직한 경험이 큰 도움이 됩니다.</p>
+        <p class="eyebrow">Share Your Stay</p>
+        <h2>리뷰를 남겨주세요</h2>
+        <p class="muted">최근 투숙 경험을 간단히 적어주시면 고객 케어 팀이 직접 확인하고 필요한 조치를 안내드립니다.</p>
       </div>
       <form id="reviewForm" class="form">
         <div class="row">
           <div class="field">
             <label for="name">이름 <span class="muted">(선택)</span></label>
-            <input type="text" id="name" name="name" placeholder="예: 홍길동" />
+            <input type="text" id="name" name="name" placeholder="예) 김하늘" />
           </div>
           <div class="field">
-            <label for="rating">평점 <span class="required" aria-hidden="true">*</span></label>
+            <label for="rating">별점 <span class="required" aria-hidden="true">*</span></label>
             <select id="rating" name="rating" required>
-              <option value="">평점 선택</option>
+              <option value="">별점을 선택하세요</option>
               <option value="5">★★★★★ (5)</option>
               <option value="4">★★★★☆ (4)</option>
               <option value="3">★★★☆☆ (3)</option>
@@ -62,7 +75,7 @@
         </div>
         <div class="field">
           <label for="review">리뷰 내용 <span class="required" aria-hidden="true">*</span></label>
-          <textarea id="review" name="review" rows="5" placeholder="숙박 경험을 자유롭게 남겨 주세요." required></textarea>
+          <textarea id="review" name="review" rows="5" placeholder="체크인, 객실, 조식, 서비스 등 느낀 점을 들려주세요." required></textarea>
         </div>
         <div class="row end">
           <button type="submit" class="btn">리뷰 등록</button>
@@ -71,17 +84,36 @@
       </form>
     </section>
 
-    <!-- 리뷰 리스트 -->
-    <section aria-label="리뷰 목록">
-      <div id="reviews" class="reviews">
-        <!-- script.js가 동적으로 채움 -->
+    <section aria-label="실시간 리뷰" class="public-panel">
+      <div class="panel-head">
+        <p class="eyebrow">Live Feedback</p>
+        <h2>실시간 리뷰 스트림</h2>
+        <p class="muted">가장 최근 리뷰부터 확인됩니다. 호텔 답변이 추가되면 “호텔 답변” 박스에서 확인하실 수 있습니다.</p>
       </div>
+      <div id="reviews" class="reviews" aria-live="polite"></div>
     </section>
   </main>
 
+  <section class="value-section">
+    <div class="container value-grid">
+      <article>
+        <h3>투명한 공개</h3>
+        <p>좋은 경험도, 아쉬운 경험도 숨기지 않고 모두 공개합니다. 고객님이 남긴 리뷰는 곧바로 대시보드에 반영됩니다.</p>
+      </article>
+      <article>
+        <h3>빠른 대응</h3>
+        <p>긴급 이슈는 담당자가 바로 연락드리며, 공개 답변과 별도로 비공개 케어도 함께 진행합니다.</p>
+      </article>
+      <article>
+        <h3>데이터 기반 개선</h3>
+        <p>AI가 추출한 키워드와 감성 지표를 주간 회의에 공유해 반복되는 문제를 선제적으로 개선합니다.</p>
+      </article>
+    </div>
+  </section>
+
   <footer class="site-footer">
     <div class="container">
-      <p class="muted">© 2025 Hotel Reviews — 고객의 솔직한 목소리를 소중히 다룹니다.</p>
+      <p>© 2025 Hotel Review Lounge. 고객의 목소리가 최고의 자산입니다.</p>
     </div>
   </footer>
 </body>

@@ -1,64 +1,39 @@
-import os
+﻿import os
 from typing import List, Dict, Any, Callable
 
-import numpy as np
 import pandas as pd
-from langchain_community.document_loaders import TextLoader
-from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_openai import ChatOpenAI
-from langchain.prompts import PromptTemplate
+from langchain_core.prompts import PromptTemplate
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+try:
+    from .rag_pipeline import guideline_retriever
+except ImportError:
+    from rag_pipeline import guideline_retriever
 
 
 # ------------------------------- LLM 초기화 -----------------------------------
 try:
+    try:
+        from .settings import LLM_BASE_URL, LLM_MODEL, DRAFT_TEMPERATURE
+    except ImportError:
+        from settings import LLM_BASE_URL, LLM_MODEL, DRAFT_TEMPERATURE
     draft_agent_llm = ChatOpenAI(
-        base_url="http://localhost:1234/v1",  # LM Studio OpenAI-compatible endpoint
+        base_url=LLM_BASE_URL,  # LM Studio OpenAI-compatible endpoint
         api_key="not-needed",
-        model="midm-2.0-base-instruct",
-        temperature=0.7,
+        model=LLM_MODEL,
+        temperature=DRAFT_TEMPERATURE,
     )
 except Exception as e:
     print(f"초안 생성 LLM 연결 오류: {e}")
     draft_agent_llm = None
 
 
-# --------------------------- 지침 로딩 및 인덱스 ----------------------------
-try:
-    instruction_path = os.path.join(os.path.dirname(__file__), 'reaction_instruction.txt')
-    loader = TextLoader(instruction_path, encoding='utf-8')
-    documents = loader.load()
-    text_splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150)
-    docs = text_splitter.split_documents(documents)
-    doc_texts = [d.page_content for d in docs]
-    # 한국어에 강인한 문자 n-그램 TF-IDF(간단한 RAG 대체)
-    vectorizer = TfidfVectorizer(analyzer='char', ngram_range=(2, 5))
-    tfidf_matrix = vectorizer.fit_transform(doc_texts)
-except FileNotFoundError:
-    docs, vectorizer, tfidf_matrix = [], None, None
-except Exception as e:
-    print(f"지침 인덱스 초기화 오류: {e}")
-    docs, vectorizer, tfidf_matrix = [], None, None
-
-
 def _retrieve_with_scores(text: str, top_k: int = 3) -> List[Dict[str, Any]]:
-    if not vectorizer or not docs or tfidf_matrix is None:
+    if not guideline_retriever:
         return []
-    query_vector = vectorizer.transform([text])
-    similarities = cosine_similarity(query_vector, tfidf_matrix).flatten()
-    top_k = max(1, int(top_k))
-    top_k_indices = np.argsort(similarities)[-top_k:][::-1]
-    results: List[Dict[str, Any]] = []
-    for rank, idx in enumerate(top_k_indices):
-        results.append({
-            "rank": rank + 1,
-            "index": int(idx),
-            "score": round(float(similarities[idx]), 6),
-            "content": docs[idx].page_content,
-        })
-    return results
-
+    results = guideline_retriever.retrieve(text, top_k=top_k)
+    return [r.to_dict() for r in results]
 
 def retrieve_guidelines(text: str, top_k: int = 2) -> str:
     items = _retrieve_with_scores(text, top_k=top_k)
@@ -72,6 +47,72 @@ def retrieve_guidelines_with_scores(text: str, top_k: int = 3) -> Dict[str, Any]
     context = "\n\n---\n\n".join([r["content"] for r in items]) if items else ""
     return {"items": items, "context": context}
 
+
+def _strip_code_fences(text: str) -> str:
+    s = (text or "").strip()
+    if s.startswith("```"):
+        s = s.split("\n", 1)[1] if "\n" in s else s
+        if s.endswith("```"):
+            s = s.rsplit("```", 1)[0]
+    return (s or "").strip()
+
+
+def _sanitize_public_reply(text: str, review_text: str) -> str:
+    """Best-effort cleanup in case the model outputs markdown or labels."""
+    import re
+
+    s = _strip_code_fences(text)
+    s = s.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not s:
+        return ""
+
+    # Cut off if the model echoes labels or the original review.
+    cut_markers = [
+        "[고객 리뷰]",
+        "[고객리뷰]",
+        "고객 리뷰",
+        "고객리뷰",
+        "[응답 초안]",
+        "응답 초안",
+    ]
+    for marker in cut_markers:
+        idx = s.find(marker)
+        if idx != -1:
+            s = s[:idx].strip()
+            break
+
+    # Remove markdown headings and formatting.
+    lines: List[str] = []
+    for line in s.split("\n"):
+        raw = line.strip()
+        if not raw:
+            continue
+        if raw.startswith("#"):
+            continue
+        if re.fullmatch(r"\[.+\]", raw):
+            continue
+        raw = raw.replace("**", "").replace("__", "").strip()
+        raw = re.sub(r"^#{1,6}\s+", "", raw).strip()
+        # Remove section-like prefixes such as "1) 감사/인사: ..."
+        raw = re.sub(r"^\s*\d+\)\s*[^:]{0,30}:\s*", "", raw)
+        raw = re.sub(r"^\s*[-*]\s+", "", raw)
+        if raw:
+            lines.append(raw)
+
+    cleaned = " ".join(lines).strip()
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+
+    # Drop unknown placeholders like [호텔 이름] etc, but keep [연락처].
+    cleaned = re.sub(r"\[(?!연락처\])[^\]]+\]", "", cleaned).strip()
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+
+    # If the model pasted the full review, try to drop it.
+    review_norm = re.sub(r"\s+", " ", (review_text or "").strip())
+    if review_norm and review_norm in cleaned:
+        cleaned = cleaned.replace(review_norm, "").strip()
+        cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+
+    return cleaned
 
 # ------------------------------- 2.2 생성(단일) ------------------------------
 DRAFT_PROMPT = PromptTemplate(template="...", input_variables=["context", "review"])
@@ -102,6 +143,103 @@ def generate_draft(review_text: str) -> str:
     response = draft_agent_llm.invoke(formatted_prompt)
     return response.content.strip()
 
+
+# --------------------------- Guide (for non-experts) --------------------------
+GUIDE_PROMPT = PromptTemplate(template="...", input_variables=["context", "review"])
+GUIDE_PROMPT.template = """
+당신은 호텔 공식 계정 담당자를 돕는 코치입니다.
+독자는 '일반인'입니다. 어려운 용어/학술 용어는 절대 쓰지 마세요.
+아래 [참고 가이드라인]을 참고해, [고객 리뷰]에 대한 '답변 작성 가이드'를 짧고 쉽게 작성하세요.
+
+규칙:
+- 최대 12줄, 짧은 문장 위주
+- 확인되지 않은 사실을 단정하지 말고 "확인하겠습니다/점검하겠습니다"로 표현
+- 외부 탓/변명/책임 전가 금지
+- 환불/보상은 확정 전 약속하지 말고, 필요하면 "[연락처]로 도와드리겠다" 수준으로만 언급
+- 고객이 쓴 거친 표현(예: '쓰레기')은 그대로 따라 쓰지 말 것
+
+출력 형식(그대로):
+[한 줄 요약]
+...
+
+[꼭 해야 할 말]
+- ...
+- ...
+- ...
+
+[피해야 할 말]
+- ...
+- ...
+
+[바로 쓸 수 있는 문장(예시)]
+- ...
+- ...
+
+[참고 가이드라인]
+{context}
+
+[고객 리뷰]
+{review}
+
+[답변 작성 가이드]
+"""
+
+
+def generate_guide(review_text: str, context: str = "", top_k: int = 3) -> str:
+    if not draft_agent_llm:
+        raise RuntimeError("초안 에이전트를 사용할 수 없습니다.")
+    ctx = context
+    if not ctx:
+        debug = retrieve_guidelines_with_scores(review_text, top_k=top_k)
+        ctx = debug.get("context", "")
+    prompt = GUIDE_PROMPT.format(context=ctx, review=review_text)
+    resp = draft_agent_llm.invoke(prompt)
+    return (getattr(resp, "content", "") or "").strip()
+
+
+# ------------------------ Public reply (final draft) --------------------------
+PUBLIC_REPLY_PROMPT = PromptTemplate(template="...", input_variables=["context", "review", "variant_hint"])
+PUBLIC_REPLY_PROMPT.template = """
+당신은 호텔 공식 계정 담당자입니다.
+아래 [참고 가이드라인]을 바탕으로 [리뷰]에 대한 '공개 답변'을 작성하세요.
+
+필수 규칙:
+- 한국어, 존댓말, 공손하지만 담백하게
+- 4~6문장, 한 문단(줄바꿈은 가능하지만 제목/번호/불릿 금지)
+- 고객이 언급한 구체 문제 2~3개를 반영(예: 담배 냄새, 벌레, 직원 응대)
+- 확인되지 않은 사실은 단정하지 말고 "확인/점검/개선하겠다"로 표현
+- 외부 탓/변명/책임 전가 금지
+- 환불/보상 약속 금지(정책 확인 전). 필요 시 "[연락처]"로 안내만
+- 호텔 이름/직원 이름 등 모르는 고유명사는 쓰지 말 것. 대괄호 placeholder 금지(단, [연락처]는 예외)
+- 고객이 쓴 거친 표현(예: '쓰레기')은 그대로 따라 쓰지 말 것
+- 마크다운/제목/라벨([고객 리뷰] 등) 없이, 최종 답변 문장만 출력
+
+권장 구성(순서):
+1) 사과 + 고객이 겪은 문제를 구체적으로 언급(2~3개)
+2) 바로 확인/점검하겠다는 약속(확인 전 단정 금지)
+3) 재발 방지/서비스 개선 의지(과장 금지)
+4) 추가 안내를 위해 [연락처]로 연락 요청(강요하지 말 것)
+{variant_hint}
+
+[참고 가이드라인]
+{context}
+
+[리뷰]
+{review}
+
+[공개 답변]
+"""
+
+
+def generate_public_reply(review_text: str, context: str = "", variant_hint: bool = False) -> str:
+    if not draft_agent_llm:
+        raise RuntimeError("초안 에이전트를 사용할 수 없습니다.")
+    vh = "추가 지침: 이전 답변과 유사하지 않도록 어휘와 표현을 바꿔 주세요." if variant_hint else ""
+    prompt = PUBLIC_REPLY_PROMPT.format(context=context, review=review_text, variant_hint=vh)
+    resp = draft_agent_llm.invoke(prompt)
+    raw = (getattr(resp, "content", "") or "").strip()
+    cleaned = _sanitize_public_reply(raw, review_text)
+    return cleaned or raw
 
 # ------------------------------- 2.1 분석(XAI) -------------------------------
 PLAN_PROMPT = PromptTemplate(template="...", input_variables=["context", "review"])
@@ -171,9 +309,14 @@ DRAFT_FROM_STRUCTURE_PROMPT.template = """
 공개 맥락에 적합한 공손하고 명확한 한국어 초안을 작성하세요.
 
 지침:
-- 구조의 각 항목을 1~2문장으로 간결히 작성
+- 구조의 각 항목을 엮어서 완벽한 문단으로 작성
 - 고객이 겪은 구체 경험을 1~2개 인용
 - 방어적/책임 전가 금지, 복붙 느낌 없이 자연스럽게
+- 아래 출력 규칙을 반드시 지키세요.
+
+출력 규칙(중요):
+- 최종 고객 공개용 '응답 초안'만 출력하세요.
+- 구조/분석/근거/제목/머리말/불릿/코드블록/JSON 등은 출력하지 마세요.
 {variant_hint}
 
 [참고 가이드라인]
@@ -228,10 +371,16 @@ def ensure_original_draft(draft_text: str, csv_path: str, threshold: float = 0.9
 
     attempt = 0
     regenerated_text = draft_text
+    regenerated = False
     while retry_fn and attempt < 2 and max_sim >= threshold:
         attempt += 1
         regenerated_text = retry_fn() or regenerated_text
         max_sim = _max_similarity_to_saved(csv_path, regenerated_text)
 
-    return {"draft": regenerated_text, "max_similarity": max_sim, "regenerated": max_sim < threshold}
+        regenerated = True
+
+    return {"draft": regenerated_text, "max_similarity": max_sim, "regenerated": regenerated and (max_sim < threshold)}
+
+
+
 

@@ -1,62 +1,96 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>호텔 리뷰 관리자</title>
+  <title>호텔 리뷰 인사이트 콘솔</title>
   <link rel="stylesheet" href="style.css" />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script defer src="script.js"></script>
-  <style>
-    body{font-family:'Noto Sans KR',system-ui,sans-serif;background:#f5f7fb;color:#222;margin:0}
-  </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <h1>호텔 리뷰 관리자</h1>
-      <nav>
-        <a href="/user" target="_blank">사용자 페이지 열기</a>
-      </nav>
+  <header class="site-hero">
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <p class="eyebrow">실시간 고객 케어</p>
+        <h1>호텔 리뷰 인사이트 콘솔</h1>
+        <p class="hero-sub">CSV에 적재된 리뷰를 기반으로 감성·긴급도를 자동 분석하고, AI 초안으로 응대 속도를 높입니다.</p>
+        <div class="hero-links">
+          <a href="/user" target="_blank" rel="noopener noreferrer" class="text-link">고객용 페이지 미리보기 →</a>
+        </div>
+      </div>
+      <div class="hero-panel">
+        <div class="hero-panel__text">
+          <p class="panel-title">AI 감성 분석</p>
+          <p class="panel-desc">최신 CSV 상태를 다시 스캔해 감성/긴급도 필드를 갱신합니다. 분석 후 대시보드와 리뷰 보드가 자동 새로고침됩니다.</p>
+        </div>
+        <button id="run-analysis-btn" class="btn primary">전체 리뷰 재분석</button>
+        <span id="analysis-status" class="status" aria-live="polite"></span>
+      </div>
     </div>
   </header>
 
-  <main class="container">
-    <section class="card analysis-control">
-      <div class="row">
-        <div>
-          <h2>리뷰 분석</h2>
-          <p class="muted">CSV의 전체 리뷰에 대해 감성(긍정/부정/중립)과 긴급도를 분석합니다.</p>
-        </div>
-        <div class="actions">
-          <button id="run-analysis-btn" class="btn primary">감성 분석 실행</button>
-          <span id="analysis-status" class="status"></span>
-        </div>
+  <main class="layout">
+    <section class="card guidelines-note">
+      <div>
+        <p class="eyebrow small">운영 TIP</p>
+        <h2>긴급 리뷰를 먼저 처리하세요</h2>
+        <p>리뷰 보드는 긴급도(높음→낮음)와 최신 순으로 정렬됩니다. AI 초안을 활용해 톤을 맞추고, 필요 시 가이드라인 근거와 계획을 확인하세요.</p>
       </div>
+      <ul class="note-list">
+        <li>
+          <span>감성 태그</span>
+          <p>긍정·부정·중립을 색상으로 구분합니다.</p>
+        </li>
+        <li>
+          <span>긴급도</span>
+          <p>높음, 중간, 낮음 순서로 자동 정렬됩니다.</p>
+        </li>
+        <li>
+          <span>유사도 잠금</span>
+          <p>저장 시 기존 초안과의 유사도를 점검합니다.</p>
+        </li>
+      </ul>
     </section>
 
-    <section class="dashboard-grid">
-      <div class="card">
-        <h3>최근 평점 분포</h3>
-        <div id="ratings-chart" class="ratings"></div>
-      </div>
-      <div class="card">
-        <h3>주요 이슈 키워드</h3>
+    <section class="dashboard-grid" aria-label="AI 요약 지표">
+      <article class="card">
+        <header class="card-head">
+          <h3>최근 별점 분포</h3>
+          <p class="muted">상위 10개 리뷰 기준</p>
+        </header>
+        <div id="ratings-chart" class="ratings" aria-live="polite"></div>
+      </article>
+
+      <article class="card">
+        <header class="card-head">
+          <h3>주요 이슈 키워드</h3>
+          <p class="muted">단어 기반 단순 빈도</p>
+        </header>
         <ul id="keywords-list" class="keywords"></ul>
-      </div>
-      <div class="card">
-        <h3>감성 비율 (AI)</h3>
+      </article>
+
+      <article class="card">
+        <header class="card-head">
+          <h3>감성 비율 (AI)</h3>
+          <p class="muted">전체 CSV 대상</p>
+        </header>
         <div id="sentiment-chart" class="sentiment"></div>
-      </div>
+      </article>
     </section>
 
-    <section class="card">
-      <h2>리뷰 응답 작성</h2>
-      <div id="review-list-section">
-        <p class="muted">리뷰 목록을 불러오는 중입니다...</p>
+    <section class="card review-panel">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow small">리뷰 대응 보드</p>
+          <h2>AI 초안과 근거로 빠르게 대응하세요</h2>
+          <p class="muted">각 카드에서 리뷰 본문과 저장된 초안을 확인하고, “AI 초안 생성”으로 새 초안과 가이드라인 근거를 받아볼 수 있습니다.</p>
+        </div>
+      </div>
+      <div id="review-list-section" class="review-list">
+        <p class="muted">리뷰 데이터를 불러오는 중입니다...</p>
       </div>
     </section>
   </main>
 </body>
 </html>
-

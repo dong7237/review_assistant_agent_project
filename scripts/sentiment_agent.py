@@ -1,17 +1,25 @@
 import json
+import os
 from typing import List
 import pandas as pd
 from langchain_openai import ChatOpenAI
-from langchain.prompts import PromptTemplate
-from draft_agent import retrieve_guidelines
+from langchain_core.prompts import PromptTemplate
+try:
+    from .draft_agent import retrieve_guidelines
+except ImportError:
+    from draft_agent import retrieve_guidelines
 
 # Strictly use LM Studio local model (no fallback)
 try:
+    try:
+        from .settings import LLM_BASE_URL, LLM_MODEL, SENTIMENT_TEMPERATURE
+    except ImportError:
+        from settings import LLM_BASE_URL, LLM_MODEL, SENTIMENT_TEMPERATURE
     sentiment_agent_llm = ChatOpenAI(
-        base_url="http://localhost:1234/v1",  # LM Studio OpenAI-compatible endpoint
+        base_url=LLM_BASE_URL,  # LM Studio OpenAI-compatible endpoint
         api_key="not-needed",
-        model="midm-2.0-base-instruct",
-        temperature=0.0,
+        model=LLM_MODEL,
+        temperature=SENTIMENT_TEMPERATURE,
     )
 except Exception as e:
     print(f"감성 분석 LLM 연결 오류: {e}")

@@ -1,20 +1,30 @@
 import os
 import traceback
 from collections import Counter
+import re
 
 import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_from_directory
 
-from sentiment_agent import sentiment_agent_llm, analyze_sentiments, classify_review
-from draft_agent import (
-    draft_agent_llm,
-    retrieve_guidelines_with_scores,
-    generate_plan as generate_xai_plan,
-    generate_structure,
-    generate_draft_from_structure,
-    ensure_original_draft,
-)
+try:
+    from .sentiment_agent import sentiment_agent_llm, analyze_sentiments, classify_review
+    from .draft_agent import (
+        draft_agent_llm,
+        retrieve_guidelines_with_scores,
+        generate_guide,
+        generate_public_reply,
+        ensure_original_draft,
+    )
+except ImportError:
+    from sentiment_agent import sentiment_agent_llm, analyze_sentiments, classify_review
+    from draft_agent import (
+        draft_agent_llm,
+        retrieve_guidelines_with_scores,
+        generate_guide,
+        generate_public_reply,
+        ensure_original_draft,
+    )
 
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -56,15 +66,17 @@ def get_analysis_data():
         df = pd.read_csv(csv_path) if os.path.exists(csv_path) else pd.DataFrame()
 
         # Recent ratings histogram (simple count of last 10)
-        recent_ratings = df['rating'].head(10).tolist() if 'rating' in df.columns else []
+        recent_ratings = df['rating'].tail(10).tolist() if 'rating' in df.columns else []
 
-        # Naive keyword extraction
-        if 'review' in df.columns:
-            all_reviews = " ".join(df['review'].dropna())
-        else:
-            all_reviews = ""
-        words = [w for w in all_reviews.split() if len(w) > 1 and not str(w).isnumeric()]
-        top_keywords = Counter(words).most_common(5)
+        # Simple keyword extraction (Korean/English token filter + small stoplist)
+        all_reviews = " ".join(df['review'].dropna()) if 'review' in df.columns else ""
+        tokens = re.findall(r"[A-Za-z]{2,}|[가-힣]{2,}", all_reviews)
+        stop = {
+            "그리고", "그런데", "하지만", "또한", "정말", "너무", "진짜", "저희", "이번", "정도", "때문",
+            "호텔", "객실", "조식", "위치", "서비스", "직원", "응대",
+        }
+        words = [t for t in tokens if t not in stop]
+        top_keywords = Counter(words).most_common(6)
         issue_keywords = [{"keyword": kw, "count": cnt} for kw, cnt in top_keywords]
 
         # Sentiment distribution
@@ -96,11 +108,15 @@ def get_analysis_data():
 def get_reviews():
     try:
         csv_path = os.path.join(project_root, 'data', 'reviews.csv')
+        if not os.path.exists(csv_path):
+            return jsonify([])
         df = pd.read_csv(csv_path)
         df['id'] = df.index
         for col in ['saved_draft', 'sentiment', 'urgency']:
             if col not in df.columns:
                 df[col] = ''
+        if 'timestamp' in df.columns:
+            df = df.sort_values(by='timestamp', ascending=False, kind='stable')
         df = df.fillna('')
         return jsonify(df.to_dict(orient='records'))
     except Exception as e:
@@ -117,22 +133,25 @@ def generate_draft():
     if not review_text:
         return jsonify({"error": "review_text가 필요합니다"}), 400
     try:
-        # 2.1 분석: 가이드라인 검색 + 계획
         debug = retrieve_guidelines_with_scores(review_text, top_k=3)
-        plan = generate_xai_plan(review_text, top_k=3)
+        context = debug.get('context', '')
+        guide = generate_guide(review_text, context=context, top_k=3)
 
-        # 2.2 생성: 구조 생성 후 초안 생성
-        structure = generate_structure(review_text, top_k=3)
-        draft_raw = generate_draft_from_structure(review_text, structure, debug.get('context', ''))
+        # 초안 생성 (공개 답변)
+        draft_raw = generate_public_reply(review_text, context=context, variant_hint=False)
 
         # 2.3 점검: 유사도 검사 후 필요 시 재생성
         csv_path = os.path.join(project_root, 'data', 'reviews.csv')
-        checked = ensure_original_draft(draft_raw, csv_path, threshold=0.88, retry_fn=lambda: generate_draft_from_structure(review_text, structure, debug.get('context', ''), variant_hint=True))
+        checked = ensure_original_draft(
+            draft_raw,
+            csv_path,
+            threshold=0.88,
+            retry_fn=lambda: generate_public_reply(review_text, context=context, variant_hint=True),
+        )
 
         return jsonify({
             "draft": checked.get('draft', draft_raw),
-            "plan": plan,
-            "structure": structure,
+            "guide": guide,
             "similarity": checked.get('max_similarity', 0.0),
             "regenerated": checked.get('regenerated', False),
             "guideline_items": debug.get("items", []),
@@ -164,10 +183,15 @@ def save_draft():
         if review_id is None:
             return jsonify({"error": "review_id가 필요합니다"}), 400
         csv_path = os.path.join(project_root, 'data', 'reviews.csv')
+        if not os.path.exists(csv_path):
+            return jsonify({"error": "data/reviews.csv 파일이 없습니다."}), 400
         df = pd.read_csv(csv_path)
         if 'saved_draft' not in df.columns:
             df['saved_draft'] = np.nan
-        df.loc[int(review_id), 'saved_draft'] = draft_text
+        rid = int(review_id)
+        if rid < 0 or rid >= len(df):
+            return jsonify({"error": "review_id가 유효하지 않습니다"}), 400
+        df.loc[rid, 'saved_draft'] = draft_text
         df.to_csv(csv_path, index=False, encoding='utf-8-sig')
         return jsonify({"success": True})
     except Exception as e:
@@ -237,5 +261,10 @@ def submit_review():
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5001)
-
+    debug = os.getenv("FLASK_DEBUG", "0").strip() in {"1", "true", "True", "yes", "Y"}
+    host = os.getenv("FLASK_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    try:
+        port = int(os.getenv("PORT", "5001"))
+    except Exception:
+        port = 5001
+    app.run(debug=debug, host=host, port=port)

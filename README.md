@@ -1,5 +1,7 @@
 # 호텔 리뷰 케어 에이전트 (Local MVP)
 
+[데이콘 프로젝트 소개 링크](https://dacon.io/competitions/official/236553/codeshare/12904?page=1&dtype=random)
+
 로컬에서 돌아가는 “리뷰 수집 + 관리자 콘솔 + AI 초안 생성” MVP입니다.
 고객이 남긴 리뷰는 CSV에 저장되고, 관리자는 콘솔에서 감성/긴급도와 가이드라인 근거(RAG)를 보면서 답변 초안을 만들고 저장할 수 있습니다.
 

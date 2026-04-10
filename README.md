@@ -81,7 +81,7 @@ python scripts\\backend_server.py
 ### LLM
 
 - `LLM_BASE_URL` (기본 `http://localhost:1234/v1`)
-- `LLM_MODEL` (기본 `google/gemma-3-4b`)
+- `LLM_MODEL` (기본 `google/gemma-3-4b` <- 원하는 모델로 변경 가능하지만 Gemma 계열 모델이 가장 우수)
 - `DRAFT_TEMPERATURE` (기본 `0.7`)
 - 모델을 “한 군데에서만” 바꾸려면 `scripts/settings.py`의 `LLM_MODEL`만 수정하면 됩니다. (`LLM_MODEL` 환경변수를 설정하면 그 값이 우선합니다.)
 

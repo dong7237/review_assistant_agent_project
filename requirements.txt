@@ -1,9 +1,6 @@
-Flask
-pandas
-requests
-jsonschema
-numpy
-scikit-learn
-langchain-core
-langchain-openai
-sentence-transformers
+Flask>=3.1,<4
+pandas>=2.2,<3
+numpy>=1.26,<3
+scikit-learn>=1.5,<1.8
+langchain-core>=1.0,<2
+langchain-openai>=1.0,<2

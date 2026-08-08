@@ -1,13 +1,13 @@
 import json
-import os
 from typing import List
-import pandas as pd
 from langchain_openai import ChatOpenAI
 from langchain_core.prompts import PromptTemplate
 try:
     from .draft_agent import retrieve_guidelines
+    from .review_store import locked_reviews, read_reviews, write_reviews
 except ImportError:
     from draft_agent import retrieve_guidelines
+    from review_store import locked_reviews, read_reviews, write_reviews
 
 # Strictly use LM Studio local model (no fallback)
 try:
@@ -39,6 +39,9 @@ SENTIMENT_PROMPT = PromptTemplate(
     input_variables=["review_text", "context"]
 )
 
+ALLOWED_SENTIMENTS = {"긍정", "부정", "중립"}
+ALLOWED_URGENCIES = {"낮음", "중간", "높음"}
+
 
 def _extract_json_block(text: str) -> dict:
     s = (text or "").strip()
@@ -55,6 +58,14 @@ def _extract_json_block(text: str) -> dict:
     return json.loads(obj_str)
 
 
+def _validated_labels(data: dict) -> dict:
+    sentiment = str(data.get("sentiment", "")).strip()
+    urgency = str(data.get("urgency", "")).strip()
+    if sentiment not in ALLOWED_SENTIMENTS or urgency not in ALLOWED_URGENCIES:
+        raise ValueError("감성 또는 긴급도 라벨이 허용된 값이 아닙니다.")
+    return {"sentiment": sentiment, "urgency": urgency}
+
+
 def classify_review(review_text: str) -> dict:
     """Classify a single review's sentiment and urgency using the same LLM+prompt.
 
@@ -69,10 +80,7 @@ def classify_review(review_text: str) -> dict:
         resp = sentiment_agent_llm.invoke(prompt)
         raw = (getattr(resp, 'content', None) or '').strip()
         data = _extract_json_block(raw)
-        return {
-            "sentiment": str(data.get('sentiment', '')).strip(),
-            "urgency": str(data.get('urgency', '')).strip(),
-        }
+        return _validated_labels(data)
     except Exception:
         # Fail open: do not block storing reviews
         return {"sentiment": "", "urgency": ""}
@@ -81,23 +89,22 @@ def classify_review(review_text: str) -> dict:
 def analyze_sentiments(csv_path: str) -> int:
     if not sentiment_agent_llm:
         raise RuntimeError("감성 분석 에이전트를 사용할 수 없습니다.")
-    df = pd.read_csv(csv_path)
-    # Normalize potential quoted header names
-    df.rename(columns=lambda c: str(c).strip().strip('"').strip("'"), inplace=True)
-    sentiments: List[str] = []
-    urgencies: List[str] = []
-    for _, row in df.iterrows():
-        review_text = str(row.get('review', ''))
-        context = retrieve_guidelines(review_text)
-        prompt = SENTIMENT_PROMPT.format(review_text=review_text, context=context)
-        resp = sentiment_agent_llm.invoke(prompt)
-        raw = (getattr(resp, 'content', None) or '').strip()
-        data = _extract_json_block(raw)
-        s = str(data.get('sentiment', '')).strip()
-        u = str(data.get('urgency', '')).strip()
-        sentiments.append(s)
-        urgencies.append(u)
-    df['sentiment'] = sentiments
-    df['urgency'] = urgencies
-    df.to_csv(csv_path, index=False, encoding='utf-8-sig')
-    return len(df)
+    with locked_reviews():
+        df = read_reviews(csv_path)
+        # Normalize potential quoted header names
+        df.rename(columns=lambda c: str(c).strip().strip('"').strip("'"), inplace=True)
+        sentiments: List[str] = []
+        urgencies: List[str] = []
+        for _, row in df.iterrows():
+            review_text = str(row.get('review', ''))
+            context = retrieve_guidelines(review_text)
+            prompt = SENTIMENT_PROMPT.format(review_text=review_text, context=context)
+            resp = sentiment_agent_llm.invoke(prompt)
+            raw = (getattr(resp, 'content', None) or '').strip()
+            labels = _validated_labels(_extract_json_block(raw))
+            sentiments.append(labels["sentiment"])
+            urgencies.append(labels["urgency"])
+        df['sentiment'] = sentiments
+        df['urgency'] = urgencies
+        write_reviews(csv_path, df)
+        return len(df)

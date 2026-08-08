@@ -191,7 +191,8 @@ class HybridGuidelineRetriever:
         semantic = self._semantic_scores(query)
         combined = self.lexical_weight * lexical + self.semantic_weight * semantic
 
-        top_indices = np.argsort(combined)[-k:][::-1]
+        ranked_indices = np.argsort(combined)[::-1]
+        top_indices = [idx for idx in ranked_indices if combined[idx] > 0][:k]
         results: List[RetrievalResult] = []
         for rank, idx in enumerate(top_indices, start=1):
             results.append(
@@ -230,4 +231,3 @@ def _build_guideline_retriever() -> Optional[HybridGuidelineRetriever]:
 
 guideline_retriever = _build_guideline_retriever()
 __all__ = ["RetrievalResult", "HybridGuidelineRetriever", "guideline_retriever"]
-

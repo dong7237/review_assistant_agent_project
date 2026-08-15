@@ -129,8 +129,8 @@ function populateReviewList(reviews) {
   sorted.forEach(r => {
     const sentiment = (r.sentiment || '').trim();
     const sentimentClass = sentiment === '긍정' ? 'positive' : (sentiment === '부정' ? 'negative' : 'neutral');
-    const sentimentTag = sentiment ? `<span class="sentiment-tag ${sentimentClass}">${sentiment}</span>` : '';
-    const urgencyTag = r.urgency ? `<span class="urgency-tag">${r.urgency}</span>` : '';
+    const sentimentTag = sentiment ? `<span class="sentiment-tag ${sentimentClass}">${escapeHtml(sentiment)}</span>` : '';
+    const urgencyTag = r.urgency ? `<span class="urgency-tag">${escapeHtml(r.urgency)}</span>` : '';
     const rating = Number(r.rating) || 0;
 
     const el = document.createElement('article');
@@ -163,6 +163,15 @@ function populateReviewList(reviews) {
             </div>
           </div>
         </div>
+        <details id="rag-details-${r.id}" class="guidelines-box xai-details">
+          <summary>
+            <span>왜 이런 판단을 했을까?</span>
+            <span id="rag-count-${r.id}" class="rag-count">AI 초안 생성 후 확인</span>
+          </summary>
+          <div id="rag-explanation-${r.id}" class="xai-explanation" aria-live="polite">
+            <p class="guide-placeholder">AI 초안을 생성하면 리뷰에서 중요하게 본 내용과 가이드 적용 이유를 설명합니다.</p>
+          </div>
+        </details>
       </div>`;
     section.appendChild(el);
   });
@@ -172,7 +181,11 @@ function handleGenerateDraft(reviewId, btn) {
   const reviewText = (latestReviews.find(x => String(x.id) === String(reviewId)) || {}).review || '';
   const editor = document.getElementById(`draft-editor-${reviewId}`);
   const guideEditor = document.getElementById(`guide-editor-${reviewId}`);
+  const ragExplanation = document.getElementById(`rag-explanation-${reviewId}`);
+  const ragCount = document.getElementById(`rag-count-${reviewId}`);
   if (guideEditor) guideEditor.innerHTML = '<p class="guide-placeholder">AI가 작성 가이드를 생성하는 중입니다...</p>';
+  if (ragExplanation) ragExplanation.innerHTML = '<p class="guide-placeholder">AI가 판단 이유를 정리하는 중입니다...</p>';
+  if (ragCount) ragCount.textContent = '판단 중';
   btn.disabled = true;
   btn.textContent = '생성 중...';
   fetch('/generate_draft', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ review_text: reviewText }) })
@@ -184,9 +197,12 @@ function handleGenerateDraft(reviewId, btn) {
         const guideText = String(data?.guide || '').trim();
         guideEditor.innerHTML = guideText ? markdownToSafeHtml(guideText) : markdownToSafeHtml(formatGuideText(data));
       }
+      renderRagExplanation(reviewId, data?.rag_explanation, data?.guideline_count);
     })
     .catch(err => {
       if (guideEditor) guideEditor.innerHTML = `<p class="guide-error">오류: 가이드/초안 생성에 실패했습니다. (${escapeHtml(err.message)})</p>`;
+      if (ragExplanation) ragExplanation.innerHTML = '<p class="guide-error">판단 설명을 불러오지 못했습니다.</p>';
+      if (ragCount) ragCount.textContent = '불러오기 실패';
     })
     .finally(() => {
       btn.disabled = false;
@@ -194,9 +210,21 @@ function handleGenerateDraft(reviewId, btn) {
     });
 }
 
+function renderRagExplanation(reviewId, explanation, rawCount) {
+  const explanationContainer = document.getElementById(`rag-explanation-${reviewId}`);
+  const count = document.getElementById(`rag-count-${reviewId}`);
+  if (!explanationContainer || !count) return;
+
+  const evidenceCount = Number.isInteger(Number(rawCount)) ? Math.max(0, Number(rawCount)) : 0;
+  const explanationText = String(explanation || '').trim();
+  count.textContent = evidenceCount ? `${evidenceCount}개 근거 반영` : '관련 근거 없음';
+  explanationContainer.innerHTML = explanationText
+    ? `<p class="xai-note">검색 근거와 생성 결과를 비교해 AI가 요약한 설명입니다. 관리자가 최종 내용을 검토해 주세요.</p>${markdownToSafeHtml(explanationText)}`
+    : '<p class="guide-placeholder">판단 설명을 생성하지 못했습니다.</p>';
+}
+
 function formatGuideText(data) {
   // Fallback for older servers that don't return `guide`.
-  const items = Array.isArray(data?.guideline_items) ? data.guideline_items : [];
   const lines = [];
   lines.push('한 줄 요약: 답변 가이드가 아직 준비되지 않았습니다.');
   lines.push('');
@@ -205,13 +233,6 @@ function formatGuideText(data) {
   lines.push('- 확인되지 않은 내용은 단정하지 않고 “확인/점검하겠다”로 말하기');
   lines.push('- [연락처]로 상황을 듣고 안내하겠다고 말하기');
   lines.push('');
-  if (items.length) {
-    lines.push('참고(근거 요약)');
-    items.slice(0, 2).forEach((it) => {
-      const preview = String(it?.content || '').trim().replace(/\s+/g, ' ').slice(0, 140);
-      if (preview) lines.push(`- ${preview}${preview.length >= 140 ? '…' : ''}`);
-    });
-  }
   return lines.join('\n');
 }
 

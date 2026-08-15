@@ -36,6 +36,7 @@ Content-Type: application/json
 
 비고
 - 유사도 기준으로 상위 `top_k` 청크를 반환합니다. `top_k` 기본값은 3입니다.
+- 검색 점수가 0인 청크는 반환하지 않으므로 무관한 질의에는 `items`가 비어 있을 수 있습니다.
 - 지침 파일(`scripts/reaction_instruction.txt`)이 없거나 색인이 실패하면 빈 결과가 반환됩니다.
 - 하이브리드 점수는 `score = (lexical_weight * lexical_score) + (semantic_weight * semantic_score)` 형태로 결합됩니다.
 - 환경변수

@@ -1,5 +1,4 @@
 import os
-import traceback
 from collections import Counter
 import re
 
@@ -9,19 +8,23 @@ from flask import Flask, jsonify, render_template, request, send_from_directory
 
 try:
     from .sentiment_agent import sentiment_agent_llm, analyze_sentiments, classify_review
+    from .review_store import locked_reviews, read_reviews, write_reviews
     from .draft_agent import (
         draft_agent_llm,
         retrieve_guidelines_with_scores,
         generate_guide,
+        generate_rag_explanation,
         generate_public_reply,
         ensure_original_draft,
     )
 except ImportError:
     from sentiment_agent import sentiment_agent_llm, analyze_sentiments, classify_review
+    from review_store import locked_reviews, read_reviews, write_reviews
     from draft_agent import (
         draft_agent_llm,
         retrieve_guidelines_with_scores,
         generate_guide,
+        generate_rag_explanation,
         generate_public_reply,
         ensure_original_draft,
     )
@@ -52,10 +55,8 @@ def run_sentiment_analysis():
     except ConnectionError as ce:
         return jsonify({"error": f"LLM 연결 오류: {ce}"}), 503
     except Exception as e:
-        return jsonify({
-            "error": f"예상치 못한 서버 오류: {type(e).__name__}: {e}",
-            "traceback": traceback.format_exc()
-        }), 500
+        app.logger.exception("감성 분석 중 예상치 못한 오류가 발생했습니다.")
+        return jsonify({"error": f"예상치 못한 서버 오류: {type(e).__name__}"}), 500
 
 
 # ------------------------------- Dashboard data ------------------------------
@@ -63,7 +64,8 @@ def run_sentiment_analysis():
 def get_analysis_data():
     try:
         csv_path = os.path.join(project_root, 'data', 'reviews.csv')
-        df = pd.read_csv(csv_path) if os.path.exists(csv_path) else pd.DataFrame()
+        with locked_reviews():
+            df = read_reviews(csv_path)
 
         # Recent ratings histogram (simple count of last 10)
         recent_ratings = df['rating'].tail(10).tolist() if 'rating' in df.columns else []
@@ -82,11 +84,11 @@ def get_analysis_data():
         # Sentiment distribution
         sentiment_ratio = {"positive": 0, "negative": 0, "neutral": 0}
         if 'sentiment' in df.columns and len(df) > 0:
-            total = len(df)
             vc = df['sentiment'].value_counts()
             pos = vc.get('긍정', 0) + vc.get('positive', 0)
             neg = vc.get('부정', 0) + vc.get('negative', 0)
             neu = vc.get('중립', 0) + vc.get('neutral', 0)
+            total = pos + neg + neu
             if total:
                 sentiment_ratio = {
                     "positive": round((pos / total) * 100, 1),
@@ -110,7 +112,8 @@ def get_reviews():
         csv_path = os.path.join(project_root, 'data', 'reviews.csv')
         if not os.path.exists(csv_path):
             return jsonify([])
-        df = pd.read_csv(csv_path)
+        with locked_reviews():
+            df = read_reviews(csv_path)
         df['id'] = df.index
         for col in ['saved_draft', 'sentiment', 'urgency']:
             if col not in df.columns:
@@ -148,14 +151,34 @@ def generate_draft():
             threshold=0.88,
             retry_fn=lambda: generate_public_reply(review_text, context=context, variant_hint=True),
         )
+        final_draft = checked.get('draft', draft_raw)
+
+        # 관리자용 XAI 설명은 핵심 초안 생성과 분리한다. 설명 생성 실패가 초안까지
+        # 실패시키지 않도록 빈 값으로 대체한다.
+        items = debug.get("items", [])
+        rag_explanation = ""
+        if items:
+            numbered_evidence = "\n\n".join(
+                f"[근거 {item.get('rank', index + 1)}]\n{item.get('content', '')}"
+                for index, item in enumerate(items)
+            )
+            try:
+                rag_explanation = generate_rag_explanation(
+                    review_text,
+                    evidence=numbered_evidence,
+                    guide=guide,
+                    draft=final_draft,
+                )
+            except Exception:
+                app.logger.exception("관리자용 RAG 판단 설명 생성에 실패했습니다.")
 
         return jsonify({
-            "draft": checked.get('draft', draft_raw),
+            "draft": final_draft,
             "guide": guide,
+            "rag_explanation": rag_explanation,
             "similarity": checked.get('max_similarity', 0.0),
             "regenerated": checked.get('regenerated', False),
-            "guideline_items": debug.get("items", []),
-            "guideline_context": debug.get("context", ""),
+            "guideline_count": len(items),
         })
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -166,7 +189,12 @@ def retrieval_debug():
     try:
         data = request.get_json() or {}
         review_text = (data.get('review_text') or '').strip()
-        top_k = int(data.get('top_k', 3))
+        try:
+            top_k = int(data.get('top_k', 3))
+        except (TypeError, ValueError):
+            return jsonify({"error": "top_k는 1~10 사이의 정수여야 합니다"}), 400
+        if not 1 <= top_k <= 10:
+            return jsonify({"error": "top_k는 1~10 사이의 정수여야 합니다"}), 400
         if not review_text:
             return jsonify({"error": "review_text가 필요합니다"}), 400
         debug = retrieve_guidelines_with_scores(review_text, top_k=top_k)
@@ -185,14 +213,18 @@ def save_draft():
         csv_path = os.path.join(project_root, 'data', 'reviews.csv')
         if not os.path.exists(csv_path):
             return jsonify({"error": "data/reviews.csv 파일이 없습니다."}), 400
-        df = pd.read_csv(csv_path)
-        if 'saved_draft' not in df.columns:
-            df['saved_draft'] = np.nan
-        rid = int(review_id)
-        if rid < 0 or rid >= len(df):
+        try:
+            rid = int(review_id)
+        except (TypeError, ValueError):
             return jsonify({"error": "review_id가 유효하지 않습니다"}), 400
-        df.loc[rid, 'saved_draft'] = draft_text
-        df.to_csv(csv_path, index=False, encoding='utf-8-sig')
+        with locked_reviews():
+            df = read_reviews(csv_path)
+            if 'saved_draft' not in df.columns:
+                df['saved_draft'] = np.nan
+            if rid < 0 or rid >= len(df):
+                return jsonify({"error": "review_id가 유효하지 않습니다"}), 400
+            df.loc[rid, 'saved_draft'] = draft_text
+            write_reviews(csv_path, df)
         return jsonify({"success": True})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -234,11 +266,6 @@ def submit_review():
             return jsonify({"error": "유효한 평점(1~5)과 리뷰 본문이 필요합니다"}), 400
 
         csv_path = os.path.join(project_root, 'data', 'reviews.csv')
-        if os.path.exists(csv_path):
-            df = pd.read_csv(csv_path)
-        else:
-            df = pd.DataFrame(columns=['timestamp', 'name', 'rating', 'review', 'saved_draft', 'sentiment', 'urgency'])
-
         # 1. 감성/시급도 라벨링 후 저장
         from datetime import datetime, timezone
         ts = datetime.now(timezone.utc).isoformat()
@@ -253,8 +280,10 @@ def submit_review():
             'urgency': labels.get('urgency', ''),
         }
 
-        df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
-        df.to_csv(csv_path, index=False, encoding='utf-8-sig')
+        with locked_reviews():
+            df = read_reviews(csv_path)
+            df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
+            write_reviews(csv_path, df)
         return jsonify({"success": True, "message": "리뷰가 등록되었습니다"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500

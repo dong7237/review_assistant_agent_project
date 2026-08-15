@@ -197,6 +197,71 @@ def generate_guide(review_text: str, context: str = "", top_k: int = 3) -> str:
     return (getattr(resp, "content", "") or "").strip()
 
 
+# ----------------------- RAG rationale (for managers) ------------------------
+RAG_EXPLANATION_PROMPT = PromptTemplate(
+    template="...",
+    input_variables=["evidence", "review", "guide", "draft"],
+)
+RAG_EXPLANATION_PROMPT.template = """
+당신은 호텔 관리자에게 AI 답변 작성 판단을 설명하는 도우미입니다.
+아래 검색 근거와 결과물을 비교하여, 관리자가 "왜 이런 판단을 했을까?"를 쉽게 이해하도록 짧게 설명하세요.
+
+규칙:
+- 내부 추론 과정을 장황하게 쓰지 말고, 확인 가능한 리뷰 표현과 검색 근거를 연결한 판단 요약만 제공합니다.
+- 검색 근거에 없는 사실이나 실제 조치 완료 여부를 만들어내지 마세요.
+- 벡터, 임베딩, TF-IDF 같은 기술 용어는 사용하지 마세요.
+- 근거를 언급할 때는 반드시 `[근거 1]`처럼 번호를 표시하세요.
+- 최대 15줄, 쉬운 한국어와 짧은 문장으로 작성하세요.
+
+출력 형식:
+[판단 요약]
+...
+
+[리뷰에서 중요하게 본 신호]
+- ...
+
+[이 가이드를 선택한 이유]
+- ... [근거 1]
+
+[초안에 반영한 방식]
+- ...
+
+[검색 근거]
+{evidence}
+
+[고객 리뷰]
+{review}
+
+[작성 가이드]
+{guide}
+
+[최종 초안]
+{draft}
+
+[관리자용 판단 설명]
+"""
+
+
+def generate_rag_explanation(
+    review_text: str,
+    evidence: str,
+    guide: str,
+    draft: str,
+) -> str:
+    if not draft_agent_llm:
+        raise RuntimeError("초안 에이전트를 사용할 수 없습니다.")
+    if not evidence.strip():
+        return ""
+    prompt = RAG_EXPLANATION_PROMPT.format(
+        evidence=evidence,
+        review=review_text,
+        guide=guide,
+        draft=draft,
+    )
+    resp = draft_agent_llm.invoke(prompt)
+    return (getattr(resp, "content", "") or "").strip()
+
+
 # ------------------------ Public reply (final draft) --------------------------
 PUBLIC_REPLY_PROMPT = PromptTemplate(template="...", input_variables=["context", "review", "variant_hint"])
 PUBLIC_REPLY_PROMPT.template = """
